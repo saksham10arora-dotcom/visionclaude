@@ -146,6 +146,9 @@ class SpeechManager: NSObject, ObservableObject {
     private var pauseThreshold: TimeInterval = 1.5
     var onSpeechPause: ((String) -> Void)?
     var onSpeechFinished: (() -> Void)?
+    /// Recognition ended without an utterance (error or empty final). The
+    /// always-on wake word needs to know so it can start listening again.
+    var onListeningEnded: (() -> Void)?
 
     override init() {
         super.init()
@@ -230,13 +233,17 @@ class SpeechManager: NSObject, ObservableObject {
 
         recognitionTask = speechRecognizer?.recognitionTask(with: request) { [weak self] result, error in
             Task { @MainActor in
-                guard let self else { return }
+                // Ignore late callbacks from a recognition we already cancelled
+                guard let self, self.recognitionRequest === request else { return }
                 if let result {
                     self.transcribedText = result.bestTranscription.formattedString
                     self.resetSilenceTimer()
                     if result.isFinal { self.handleFinalResult() }
                 }
-                if error != nil { self.stopListening() }
+                if error != nil, self.recognitionRequest === request {
+                    self.stopListening()
+                    self.onListeningEnded?()
+                }
             }
         }
 
@@ -272,7 +279,11 @@ class SpeechManager: NSObject, ObservableObject {
 
     private func handleFinalResult() {
         let text = transcribedText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty else {
+            stopListening()
+            onListeningEnded?()
+            return
+        }
         stopListening()
         onSpeechPause?(text)
     }

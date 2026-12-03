@@ -841,7 +841,7 @@ struct RayBanInstructionsView: View {
                     bulletPoint("Glasses need update: Open Meta AI app and follow update prompts")
                     bulletPoint("Connection lost: Close and reopen VisionClaude, or restart glasses")
                     linkButton("DAT Developer Docs", url: "https://wearables.developer.meta.com/docs/develop/")
-                    linkButton("Community Forum", url: "https://github.com/facebook/meta-wearables-dat-ios/discussions")
+                    linkButton("Community Forum", url: "https://github.com/meta/meta-wearables-dat-ios/discussions")
 
                     Spacer(minLength: 40)
                 }

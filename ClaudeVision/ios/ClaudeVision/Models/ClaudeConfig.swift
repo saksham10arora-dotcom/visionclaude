@@ -9,6 +9,9 @@ struct ClaudeConfig: Codable {
     var elevenLabsAPIKey: String = ""
     var elevenLabsVoiceId: String = "21m00Tcm4TlvDq8ikWAM" // Rachel (default)
     var channelToken: String = ""
+    // "Hey Walt": ignore speech until the wake word, then allow follow-ups for this long
+    var wakeWordEnabled: Bool = true
+    var wakeWordWindow: TimeInterval = 20
 
     var baseURL: URL {
         URL(string: "http://\(gatewayHost):\(gatewayPort)")!

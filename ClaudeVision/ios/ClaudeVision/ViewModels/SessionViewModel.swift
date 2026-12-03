@@ -52,6 +52,8 @@ class SessionViewModel: ObservableObject {
     let cameraManager = CameraManager()
     let rayBanManager = RayBanManager()
     private var cancellables = Set<AnyCancellable>()
+    /// Until this time, speech goes to Claude without "Hey Walt" (follow-ups).
+    private var awakeUntil: Date = .distantPast
 
     init(config: ClaudeConfig = ClaudeConfig.load()) {
         self.config = config
@@ -106,7 +108,7 @@ class SessionViewModel: ObservableObject {
                     self.speechManager.playRemoteAudio(url: url) { [weak self] in
                         Task { @MainActor in
                             guard let self, self.isConnected, self.state == .speaking else { return }
-                            self.startListening()
+                            self.listenForFollowUp()
                         }
                     }
                 } else {
@@ -304,7 +306,16 @@ class SessionViewModel: ObservableObject {
 
         speechManager.onSpeechPause = { [weak self] text in
             Task { @MainActor in
-                await self?.handleUserSpeech(text)
+                await self?.handleSpokenUtterance(text)
+            }
+        }
+
+        // Keep the wake word alive if recognition dies on its own
+        speechManager.onListeningEnded = { [weak self] in
+            Task { @MainActor in
+                guard let self, self.isConnected, self.state == .listening else { return }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if self.state == .listening, !self.speechManager.isListening { self.startListening() }
             }
         }
 
@@ -324,6 +335,34 @@ class SessionViewModel: ObservableObject {
     func sendText(_ text: String) async {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         await handleUserSpeech(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// Spoken input passes the "Hey Walt" gate first. Typed input skips it (sendText).
+    private func handleSpokenUtterance(_ text: String) async {
+        guard config.wakeWordEnabled, Date() >= awakeUntil else {
+            await handleUserSpeech(text)
+            return
+        }
+        switch WakeWord.match(text) {
+        case .none:
+            print("[Wake] Ignored (no wake word): \"\(text)\"")
+            currentTranscription = ""
+            startListening()
+        case .wakeOnly:
+            awakeUntil = Date().addingTimeInterval(config.wakeWordWindow)
+            transcript.append(TranscriptMessage(role: .assistant, text: "Yeah?"))
+            state = .speaking
+            speechManager.speak("Yeah?")
+            observeSpeechCompletion()
+        case .command(let command):
+            await handleUserSpeech(command)
+        }
+    }
+
+    /// After Walt answers, follow-ups don't need the wake word for a while.
+    private func listenForFollowUp() {
+        awakeUntil = Date().addingTimeInterval(config.wakeWordWindow)
+        startListening()
     }
 
     private func handleUserSpeech(_ text: String) async {
@@ -396,7 +435,7 @@ class SessionViewModel: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self, self.isConnected, self.state == .speaking else { return }
-                self.startListening()
+                self.listenForFollowUp()
             }
             .store(in: &cancellables)
     }

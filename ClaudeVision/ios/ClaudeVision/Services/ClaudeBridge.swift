@@ -119,7 +119,12 @@ class ClaudeBridge: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 let audioUrl = json["audio_url"] as? String
                 let fullAudioUrl: String?
                 if let audioPath = audioUrl {
-                    fullAudioUrl = "http://\(self.config.gatewayHost):\(self.config.gatewayPort)\(audioPath)"
+                    // /files/ requires the channel token (server checks ?token=)
+                    var comps = URLComponents(url: self.config.baseURL.appendingPathComponent(audioPath), resolvingAgainstBaseURL: false)
+                    if !self.config.channelToken.isEmpty {
+                        comps?.queryItems = [URLQueryItem(name: "token", value: self.config.channelToken)]
+                    }
+                    fullAudioUrl = comps?.url?.absoluteString
                 } else {
                     fullAudioUrl = nil
                 }

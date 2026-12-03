@@ -320,8 +320,10 @@ Bun.serve({
 
     // ── Token endpoint (localhost only — so user can grab it) ────────
     if (url.pathname === '/token') {
-      const reqHost = req.headers.get('host') ?? ''
-      const isLocal = reqHost.startsWith('localhost') || reqHost.startsWith('127.0.0.1')
+      // Check the real socket address. The Host header is client-controlled,
+      // so a LAN device could send "Host: localhost" and steal the token.
+      const addr = server.requestIP(req)?.address ?? ''
+      const isLocal = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1'
       if (!isLocal) {
         return Response.json({ error: 'token only available from localhost' }, { status: 403 })
       }
@@ -330,6 +332,8 @@ Bun.serve({
 
     // ── Serve files (TTS audio, attachments) ────────────────────────────
     if (url.pathname.startsWith('/files/')) {
+      // Replies can quote the vault, so audio needs the token too (was served before auth)
+      if (!checkAuth(req)) return unauthorized()
       const f = url.pathname.slice(7)
       if (f.includes('..') || f.includes('/')) return new Response('bad', { status: 400 })
       try {

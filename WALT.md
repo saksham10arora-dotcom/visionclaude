@@ -30,6 +30,6 @@ Hands-free "Hey Walt" on Ray-Ban Meta glasses, answering from an Obsidian vault.
 
 - Xcode (full app, not just Command Line Tools).
 - Developer Mode (your own glasses): `MetaAppID` is `0` and `ClientToken` empty, already set. For a release channel, put in `MetaAppID` and `ClientToken`
-  with your own app's values from the Wearables Developer Center (the ones there are upstream's).
+  from the Wearables Developer Center.
 - Set `DEVELOPMENT_TEAM` to your Apple team.
 - Meta AI app: enable Developer Mode for the glasses.

@@ -45,6 +45,15 @@ class ClaudeBridge: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         isManualDisconnect = false
         reconnectAttempts = 0
 
+        // Close any previous socket first. The server sends each reply to every open
+        // socket, so a leaked one makes the phone speak the same reply twice (or 4x).
+        pingTimer?.invalidate()
+        pingTimer = nil
+        webSocket?.cancel(with: .goingAway, reason: nil)
+        webSocket = nil
+        urlSession?.invalidateAndCancel()
+        urlSession = nil
+
         let wsURL = config.wsURL
         print("[Bridge] Connecting WebSocket to \(wsURL)")
 
@@ -57,7 +66,7 @@ class ClaudeBridge: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let task = session.webSocketTask(with: request)
         self.webSocket = task
         task.resume()
-        receiveMessage()
+        receiveMessage(on: task)
     }
 
     func disconnect() {
@@ -70,9 +79,11 @@ class ClaudeBridge: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         onDisconnect?()
     }
 
-    private func receiveMessage() {
-        webSocket?.receive { [weak self] result in
+    private func receiveMessage(on task: URLSessionWebSocketTask) {
+        task.receive { [weak self] result in
             guard let self else { return }
+            // Ignore anything from a socket that has been replaced
+            guard task === self.webSocket else { return }
             switch result {
             case .success(let message):
                 switch message {
@@ -85,7 +96,7 @@ class ClaudeBridge: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 @unknown default:
                     break
                 }
-                self.receiveMessage() // Keep listening
+                self.receiveMessage(on: task) // Keep listening
             case .failure(let error):
                 print("[Bridge] WebSocket receive error: \(error)")
                 DispatchQueue.main.async {
@@ -274,6 +285,7 @@ class ClaudeBridge: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
         print("[Bridge] WebSocket closed: \(closeCode)")
+        guard webSocketTask === webSocket else { return }   // an old socket closing: not our problem
         DispatchQueue.main.async { [weak self] in
             self?.isConnected = false
             self?.attemptReconnect()

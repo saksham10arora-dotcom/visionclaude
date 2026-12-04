@@ -146,6 +146,16 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
         // Lifecycle (DAT 1.x): permission -> session.start() -> wait for .started -> addCamera -> stream.start()
         sessionTask = Task { @MainActor in
             do {
+                // Right after a drop the glasses take a few seconds to reappear; asking for
+                // permission before that fails with noDevice.
+                guard await self.waitForDevice(selector, seconds: 10) else {
+                    print("[RayBan] No glasses after 10 s")
+                    let reason = "The glasses aren't connected. Open the Meta AI app, then say Walter, camera on."
+                    self.stop()
+                    self.connectionStatus = .error(reason)
+                    self.onSessionEnded?(reason)
+                    return
+                }
                 let status = try await wearables.checkPermissionStatus(.camera)
                 if status != .granted {
                     print("[RayBan] Requesting camera permission (opens Meta AI)...")
@@ -169,7 +179,7 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
                         let wasRunning = self.isRunning
                         self.stop()
                         self.connectionStatus = .error(self.describe(err))
-                        if wasRunning { self.onSessionEnded?(self.describe(err)) }
+                        if wasRunning { self.onSessionEnded?("Camera dropped. Say Walter, camera on to restart it.") }
                         // Separate from firmware: the DAT app on the glasses itself needs updating.
                         // Meta AI has a dedicated screen for it; open it once per launch.
                         if err == .datAppOnTheGlassesUpdateRequired, !self.openedGlassesAppUpdate {
@@ -202,9 +212,11 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
                     }
                 }
             } catch {
-                print("[RayBan] Start failed: \(error)")
-                self.connectionStatus = .error(self.describe(error))
+                let reason = self.describe(error)
+                print("[RayBan] Start failed: \(error) -> \(reason)")
                 self.stop()
+                self.connectionStatus = .error(reason)
+                self.onSessionEnded?(reason)
             }
         }
     }
@@ -330,7 +342,26 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
         }
     }
 
+    private func waitForDevice(_ selector: AutoDeviceSelector, seconds: Double) async -> Bool {
+        if hasActiveDevice { return true }
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if hasActiveDevice { return true }   // set by the device monitor task
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if Task.isCancelled { return false }
+        }
+        return hasActiveDevice
+    }
+
     private func describe(_ error: Error) -> String {
+        if let e = error as? PermissionError {
+            switch e {
+            case .noDevice, .noDeviceWithConnection, .connectionError:
+                return "The glasses aren't connected. Open the Meta AI app, then say Walter, camera on."
+            case .metaAINotInstalled: return "The Meta AI app is missing."
+            default: return "Camera permission check failed: \(e.description)"
+            }
+        }
         if let e = error as? DeviceSessionError {
             switch e {
             case .notRegistered: return "Not registered with Meta AI. Tap 'Connect Glasses'."

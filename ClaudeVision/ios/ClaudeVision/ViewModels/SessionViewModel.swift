@@ -78,9 +78,9 @@ class SessionViewModel: ObservableObject {
         // Glasses ended the session on their own: say so, so the camera never looks on when it isn't
         rayBanManager.onSessionEnded = { [weak self] reason in
             guard let self, self.cameraOn else { return }
-            print("[Session] Camera dropped: \(reason)")
+            print("[Session] Camera off: \(reason)")
             self.cameraOn = false
-            self.confirm("Camera dropped. Say Walter, camera on to restart it.")
+            self.confirm(reason)
         }
 
         // Forward Ray-Ban connection status

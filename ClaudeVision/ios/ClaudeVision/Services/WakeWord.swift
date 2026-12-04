@@ -10,7 +10,7 @@ enum WakeWord {
     }
 
     /// Spellings Apple's recognizer writes for "Walt".
-    static let names: Set<String> = ["walt", "walts", "walter", "wolt", "vault", "volt"]
+    static let names: Set<String> = ["walt", "walts", "walter", "wolt", "vault", "volt", "default"]
     /// The wake word must be one of the first few words, so a name mid-sentence
     /// ("I told Walt yesterday") doesn't trigger it.
     static let maxLeadingWords = 3
@@ -23,7 +23,8 @@ enum WakeWord {
             let afterGreeting = i > 0 && greetings.contains(normalize(words[i - 1]))
             // "Walt" must open the utterance or follow a greeting ("so um hey Walt").
             // "vault"/"volt" need the greeting, since "vault" alone is a normal word for Saksham.
-            let isVaultLike = n == "vault" || n == "volt"
+            let isVaultLike = n == "vault" || n == "volt"   // need a greeting before them
+                // "default" is how SFSpeech often hears "Hey Walt"; only counts as the first word
             guard afterGreeting || (i == 0 && !isVaultLike) else { continue }
             let rest = words[(i + 1)...].joined(separator: " ")
                 .trimmingCharacters(in: CharacterSet.whitespaces.union(.punctuationCharacters))

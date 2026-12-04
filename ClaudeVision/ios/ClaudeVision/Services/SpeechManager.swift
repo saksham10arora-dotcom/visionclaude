@@ -206,6 +206,8 @@ class SpeechManager: NSObject, ObservableObject {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
+        // Bias recognition toward the wake word; "Walt" is otherwise dropped as a non-word
+        request.contextualStrings = ["Walt", "Hey Walt", "Okay Walt", "Hi Walt"]
 
         if speechRecognizer?.supportsOnDeviceRecognition == true {
             request.requiresOnDeviceRecognition = true

@@ -137,7 +137,7 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
         // Monitor device availability
         deviceMonitorTask = Task { @MainActor in
             for await device in selector.activeDeviceStream() {
-                print("[RayBan] Active device: \(device != nil ? "yes" : "none")")
+                print("[RayBan] Active device: \(device != nil ? "yes" : "none"). \(self.deviceReport())")
                 self.hasActiveDevice = device != nil
                 self.glassesName = device != nil ? "Ray-Ban Meta" : "No Device"
             }
@@ -149,7 +149,7 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
                 // Right after a drop the glasses take a few seconds to reappear; asking for
                 // permission before that fails with noDevice.
                 guard await self.waitForDevice(selector, seconds: 10) else {
-                    print("[RayBan] No glasses after 10 s")
+                    print("[RayBan] No glasses after 10 s. \(self.deviceReport())")
                     let reason = "The glasses aren't connected. Open the Meta AI app, then say Walter, camera on."
                     self.stop()
                     self.connectionStatus = .error(reason)
@@ -340,6 +340,16 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
         case .internalError: return "Internal SDK error. Restart the app."
         @unknown default: return "Unknown glasses error."
         }
+    }
+
+    /// What Meta's SDK knows about each paired pair of glasses, for the log.
+    private func deviceReport() -> String {
+        let ids = Wearables.shared.devices
+        if ids.isEmpty { return "SDK knows no glasses at all" }
+        return ids.map { id in
+            guard let d = Wearables.shared.deviceForIdentifier(id) else { return "\(id): no info" }
+            return "\(d.nameOrId()): link=\(d.linkState) worn=\(d.donState) hinge=\(d.hingeState) compat=\(d.compatibility())"
+        }.joined(separator: "; ")
     }
 
     private func waitForDevice(_ selector: AutoDeviceSelector, seconds: Double) async -> Bool {

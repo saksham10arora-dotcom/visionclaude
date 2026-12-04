@@ -396,40 +396,6 @@ Bun.serve({
       return Response.json({ activity: activityLog })
     }
 
-    // ── Send iMessage/SMS via AppleScript ──────────────────────────────
-    if (url.pathname === '/send-sms' && req.method === 'POST') {
-      if (!checkAuth(req)) return unauthorized()
-      try {
-        const body = await req.json() as { phone?: string; message?: string }
-        if (!body.phone || !body.message) {
-          return Response.json({ error: 'missing phone or message' }, { status: 400 })
-        }
-        // Support both phone numbers and email addresses (Apple ID)
-        const recipient = body.phone.includes('@')
-          ? body.phone.trim()  // email — use as-is
-          : body.phone.replace(/[^0-9+]/g, '')  // phone — strip non-numeric
-        const msg = body.message.replace(/\\/g, '\\\\').replace(/"/g, '\\"') // escape for AppleScript
-        const script = `
-          tell application "Messages"
-            set targetService to 1st service whose service type = iMessage
-            set targetBuddy to buddy "${recipient}" of targetService
-            send "${msg}" to targetBuddy
-          end tell
-        `
-        const proc = Bun.spawn(['osascript', '-e', script], { stderr: 'pipe', stdout: 'pipe' })
-        const exitCode = await proc.exited
-        if (exitCode === 0) {
-          logActivity({ ts: new Date().toISOString(), direction: 'out', source: 'imessage', text: `→ ${recipient}: ${body.message.slice(0, 60)}` })
-          return Response.json({ ok: true, method: 'imessage' })
-        } else {
-          const stderr = await new Response(proc.stderr).text()
-          return Response.json({ ok: false, error: stderr.trim() || 'AppleScript failed' }, { status: 500 })
-        }
-      } catch (e) {
-        return Response.json({ error: String(e) }, { status: 500 })
-      }
-    }
-
     // ── CORS preflight ──────────────────────────────────────────────────
     if (req.method === 'OPTIONS') {
       return new Response(null, {
@@ -534,5 +500,3 @@ log(`   🔐 Channel Token: ${CHANNEL_TOKEN}`)
 log(`   Dashboard:  http://localhost:${PORT}`)
 log(`   Enter token in iOS app → Settings → Channel Token`)
 
-// Auto-open dashboard in default browser
-Bun.spawn(['open', `http://localhost:${PORT}`], { stdout: 'ignore', stderr: 'ignore' })

@@ -37,7 +37,7 @@ enum WakeWord {
         return .none
     }
 
-    static let greetings: Set<String> = ["hey", "hi", "ok", "okay", "yo", "hello", "a"]
+    static let greetings: Set<String> = ["hey", "he", "hay", "hi", "ok", "okay", "yo", "hello", "a"]
 
     static func normalize(_ word: String) -> String {
         var w = word.lowercased().replacingOccurrences(of: "’", with: "'")

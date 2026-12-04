@@ -337,12 +337,16 @@ class SessionViewModel: ObservableObject {
             try speechManager.startListening()
             state = .listening
             errorMessage = nil
+            if attempt > 1 { print("[Session] Mic back after \(attempt) attempts") }
         } catch {
             errorMessage = "Mic: \(error.localizedDescription)"
-            print("[Session] Mic: \(error) (attempt \(attempt))")
-            // Audio route changes (e.g. glasses mic taking over) settle within a second or two
-            if config.wakeWordEnabled, isConnected, attempt < 4 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            if attempt <= 4 || attempt % 10 == 0 { print("[Session] Mic: \(error) (attempt \(attempt))") }
+            // Route changes settle in a second or two. On screen, keep trying every 3 s:
+            // another app (a call, Meta AI) can hold the mic, and Walt should come back
+            // by itself when it lets go.
+            let onScreen = UIApplication.shared.applicationState == .active
+            if config.wakeWordEnabled, isConnected, attempt < 4 || onScreen {
+                DispatchQueue.main.asyncAfter(deadline: .now() + (attempt < 4 ? 1.0 : 3.0)) { [weak self] in
                     guard let self, !self.speechManager.isListening else { return }
                     self.startListening(attempt: attempt + 1)
                 }

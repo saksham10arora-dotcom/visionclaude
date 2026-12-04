@@ -1,3 +1,4 @@
+import UIKit
 import Foundation
 import Speech
 import AVFoundation
@@ -249,7 +250,11 @@ class SpeechManager: NSObject, ObservableObject {
             audioEngine.inputNode.removeTap(onBus: 0)
         }
         // Reconfigure audio session for recording (only while the engine is down)
-        try? AudioSessionManager.shared.configureForVoiceChat()
+        do {
+            try AudioSessionManager.shared.configureForVoiceChat()
+        } catch {
+            print("[Speech] Audio session refused: \(error) (app state \(UIApplication.shared.applicationState.rawValue), 0=active 2=background)")
+        }
 
         // After a route change (iPhone mic 48 kHz -> glasses HFP 16 kHz) a reused engine can
         // keep the old format, and installTap then throws an uncatchable ObjC exception

@@ -91,9 +91,9 @@ class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
         self.completion = completion
 
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-            try session.setActive(true)
+            // Stay in the voice-chat (playAndRecord) session: switching to .playback here
+            // would stop the always-on mic, and a backgrounded app can't restart it.
+            try AVAudioSession.sharedInstance().setActive(true)
 
             player = try AVAudioPlayer(data: data)
             player?.delegate = self
@@ -195,13 +195,12 @@ class SpeechManager: NSObject, ObservableObject {
             // Give audio session time to transition before reconfiguring
             Thread.sleep(forTimeInterval: 0.15)
         }
-        stopListening()
+        endRecognition()
 
-        // Reconfigure audio session for recording
-        try? AudioSessionManager.shared.configureForVoiceChat()
-
-        // Reset audio engine to pick up current route (iPhone mic vs Bluetooth)
-        audioEngine.reset()
+        // The mic engine stays running between utterances. iOS lets a backgrounded app keep
+        // using a running mic but refuses to START one, so stopping it after every phrase made
+        // the second question with the phone locked fail. Only (re)start it when it is down.
+        try ensureEngineRunning()
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
@@ -214,33 +213,6 @@ class SpeechManager: NSObject, ObservableObject {
         }
 
         recognitionRequest = request
-
-        // After a route change (iPhone mic 48 kHz -> glasses HFP 16 kHz) a reused engine can
-        // keep the old format, and installTap then throws an uncatchable ObjC exception
-        // ("format mismatch"). If the engine disagrees with the live hardware rate, rebuild it.
-        let hwRate = AVAudioSession.sharedInstance().sampleRate
-        if abs(audioEngine.inputNode.inputFormat(forBus: 0).sampleRate - hwRate) > 1 {
-            print("[Speech] Engine format stale (\(audioEngine.inputNode.inputFormat(forBus: 0).sampleRate) vs \(hwRate) Hz), rebuilding engine")
-            audioEngine = AVAudioEngine()
-        }
-        let inputNode = audioEngine.inputNode
-        // The hardware input format is what the tap must match
-        let recordingFormat = inputNode.inputFormat(forBus: 0)
-
-        // Guard against zero-channel format (happens during route transitions)
-        guard recordingFormat.channelCount > 0, recordingFormat.sampleRate > 0,
-              abs(recordingFormat.sampleRate - hwRate) <= 1 else {
-            print("[Speech] Input not ready: \(recordingFormat) vs session \(hwRate) Hz")
-            throw NSError(domain: "SpeechManager", code: -1,
-                         userInfo: [NSLocalizedDescriptionKey: "Audio input not ready — try again"])
-        }
-
-        inputNode.installTap(onBus: 0, bufferSize: 4096, format: recordingFormat) { [weak self] buffer, _ in
-            self?.recognitionRequest?.append(buffer)
-        }
-
-        audioEngine.prepare()
-        try audioEngine.start()
 
         recognitionTask = speechRecognizer?.recognitionTask(with: request) { [weak self] result, error in
             Task { @MainActor in
@@ -262,16 +234,78 @@ class SpeechManager: NSObject, ObservableObject {
         transcribedText = ""
     }
 
-    func stopListening() {
+    /// Start the mic engine if it is not already running (or its format went stale after a route change).
+    private func ensureEngineRunning() throws {
+        let hwRate = AVAudioSession.sharedInstance().sampleRate
+        let stale = abs(audioEngine.inputNode.inputFormat(forBus: 0).sampleRate - hwRate) > 1
+        if audioEngine.isRunning && !stale { return }
+
+        if audioEngine.isRunning || stale {
+            audioEngine.stop()
+            audioEngine.inputNode.removeTap(onBus: 0)
+        }
+        // Reconfigure audio session for recording (only while the engine is down)
+        try? AudioSessionManager.shared.configureForVoiceChat()
+
+        // After a route change (iPhone mic 48 kHz -> glasses HFP 16 kHz) a reused engine can
+        // keep the old format, and installTap then throws an uncatchable ObjC exception
+        // ("format mismatch"). If the engine disagrees with the live hardware rate, rebuild it.
+        let rate = AVAudioSession.sharedInstance().sampleRate
+        if abs(audioEngine.inputNode.inputFormat(forBus: 0).sampleRate - rate) > 1 {
+            print("[Speech] Engine format stale (\(audioEngine.inputNode.inputFormat(forBus: 0).sampleRate) vs \(rate) Hz), rebuilding engine")
+            audioEngine = AVAudioEngine()
+        } else {
+            audioEngine.reset()
+        }
+        let inputNode = audioEngine.inputNode
+        // The hardware input format is what the tap must match
+        let recordingFormat = inputNode.inputFormat(forBus: 0)
+
+        // Guard against zero-channel format (happens during route transitions)
+        guard recordingFormat.channelCount > 0, recordingFormat.sampleRate > 0,
+              abs(recordingFormat.sampleRate - rate) <= 1 else {
+            print("[Speech] Input not ready: \(recordingFormat) vs session \(rate) Hz")
+            throw NSError(domain: "SpeechManager", code: -1,
+                         userInfo: [NSLocalizedDescriptionKey: "Audio input not ready — try again"])
+        }
+
+        // Buffers only go to a live recognition request; between utterances (and while
+        // Walt is speaking) the request is nil, so the mic runs but nothing is transcribed.
+        inputNode.installTap(onBus: 0, bufferSize: 4096, format: recordingFormat) { [weak self] buffer, _ in
+            self?.recognitionRequest?.append(buffer)
+        }
+
+        audioEngine.prepare()
+        do {
+            try audioEngine.start()
+            print("[Speech] Mic engine started at \(recordingFormat.sampleRate) Hz")
+        } catch {
+            print("[Speech] Mic engine failed to start: \(error)")
+            audioEngine.inputNode.removeTap(onBus: 0)
+            throw error
+        }
+    }
+
+    /// End the current utterance's recognition but keep the mic engine running.
+    private func endRecognition() {
         silenceTimer?.invalidate()
         silenceTimer = nil
-        audioEngine.stop()
-        audioEngine.inputNode.removeTap(onBus: 0)
         recognitionRequest?.endAudio()
         recognitionRequest = nil
         recognitionTask?.cancel()
         recognitionTask = nil
+    }
+
+    func stopListening() {
+        endRecognition()
         isListening = false
+    }
+
+    /// Fully release the mic (disconnect, or the user muting with the mic button).
+    func stopMic() {
+        stopListening()
+        audioEngine.stop()
+        audioEngine.inputNode.removeTap(onBus: 0)
     }
 
     private func resetSilenceTimer() {

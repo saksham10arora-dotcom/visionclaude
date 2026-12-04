@@ -215,7 +215,7 @@ class SessionViewModel: ObservableObject {
     }
 
     func disconnect() {
-        speechManager.stopListening()
+        speechManager.stopMic()
         speechManager.stopSpeaking()
         cameraManager.stop()
         rayBanManager.stop()
@@ -286,7 +286,7 @@ class SessionViewModel: ObservableObject {
 
     func toggleListening() {
         if speechManager.isListening {
-            speechManager.stopListening()
+            speechManager.stopMic()
             state = .idle
         } else {
             startListening()
@@ -303,6 +303,7 @@ class SessionViewModel: ObservableObject {
             errorMessage = nil
         } catch {
             errorMessage = "Mic: \(error.localizedDescription)"
+            print("[Session] Mic: \(error) (attempt \(attempt))")
             // Audio route changes (e.g. glasses mic taking over) settle within a second or two
             if config.wakeWordEnabled, isConnected, attempt < 4 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -337,7 +338,7 @@ class SessionViewModel: ObservableObject {
 
         NotificationCenter.default.publisher(for: .audioInterruptionBegan)
             .sink { [weak self] _ in
-                self?.speechManager.stopListening()
+                self?.speechManager.stopMic()
                 self?.speechManager.stopSpeaking()
                 self?.state = .idle
             }

@@ -128,6 +128,7 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
         // Monitor device availability
         deviceMonitorTask = Task { @MainActor in
             for await device in selector.activeDeviceStream() {
+                print("[RayBan] Active device: \(device != nil ? "yes" : "none")")
                 self.hasActiveDevice = device != nil
                 self.glassesName = device != nil ? "Ray-Ban Meta" : "No Device"
             }
@@ -148,6 +149,14 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
 
                 let session = try wearables.createSession(deviceSelector: selector)
                 self.deviceSession = session
+                // The SDK reports why a session ends here; without this it stops silently
+                Task { @MainActor in
+                    for await err in session.errorStream() {
+                        print("[RayBan] Session error: \(err)")
+                        self.connectionStatus = .error(self.describe(err))
+                    }
+                }
+                print("[RayBan] Session created, state: \(session.state); starting")
                 try session.start()
 
                 if session.state == .started {

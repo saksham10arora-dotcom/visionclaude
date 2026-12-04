@@ -132,7 +132,7 @@ class SpeechManager: NSObject, ObservableObject {
     private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
-    private let audioEngine = AVAudioEngine()
+    private var audioEngine = AVAudioEngine()
 
     // TTS — ElevenLabs (direct REST, no package)
     private var elevenLabsClient: ElevenLabsTTSClient?
@@ -215,13 +215,22 @@ class SpeechManager: NSObject, ObservableObject {
 
         recognitionRequest = request
 
+        // After a route change (iPhone mic 48 kHz -> glasses HFP 16 kHz) a reused engine can
+        // keep the old format, and installTap then throws an uncatchable ObjC exception
+        // ("format mismatch"). If the engine disagrees with the live hardware rate, rebuild it.
+        let hwRate = AVAudioSession.sharedInstance().sampleRate
+        if abs(audioEngine.inputNode.inputFormat(forBus: 0).sampleRate - hwRate) > 1 {
+            print("[Speech] Engine format stale (\(audioEngine.inputNode.inputFormat(forBus: 0).sampleRate) vs \(hwRate) Hz), rebuilding engine")
+            audioEngine = AVAudioEngine()
+        }
         let inputNode = audioEngine.inputNode
-        // Use the node's ACTUAL output format — this adapts to whatever
-        // audio route is active (iPhone mic = 48kHz, Bluetooth HFP = 16kHz)
-        let recordingFormat = inputNode.outputFormat(forBus: 0)
+        // The hardware input format is what the tap must match
+        let recordingFormat = inputNode.inputFormat(forBus: 0)
 
         // Guard against zero-channel format (happens during route transitions)
-        guard recordingFormat.channelCount > 0, recordingFormat.sampleRate > 0 else {
+        guard recordingFormat.channelCount > 0, recordingFormat.sampleRate > 0,
+              abs(recordingFormat.sampleRate - hwRate) <= 1 else {
+            print("[Speech] Input not ready: \(recordingFormat) vs session \(hwRate) Hz")
             throw NSError(domain: "SpeechManager", code: -1,
                          userInfo: [NSLocalizedDescriptionKey: "Audio input not ready — try again"])
         }

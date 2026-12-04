@@ -293,7 +293,7 @@ class SessionViewModel: ObservableObject {
         }
     }
 
-    func startListening() {
+    func startListening(attempt: Int = 1) {
         if speechManager.isSpeaking {
             speechManager.stopSpeaking()
         }
@@ -303,6 +303,13 @@ class SessionViewModel: ObservableObject {
             errorMessage = nil
         } catch {
             errorMessage = "Mic: \(error.localizedDescription)"
+            // Audio route changes (e.g. glasses mic taking over) settle within a second or two
+            if config.wakeWordEnabled, isConnected, attempt < 4 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                    guard let self, !self.speechManager.isListening else { return }
+                    self.startListening(attempt: attempt + 1)
+                }
+            }
         }
     }
 

@@ -38,6 +38,9 @@ class SessionViewModel: ObservableObject {
         didSet { switchFrameSource() }
     }
     @Published var frameSourceStatus: FrameSourceStatus = .disconnected
+    /// Camera is off until he says "Walt, camera on" (or picks a source in Settings).
+    /// Off = no frames captured or sent, and the glasses battery is spared.
+    @Published var cameraOn = false
     @Published var rayBanFrame: UIImage?
 
     // Mode system
@@ -231,6 +234,7 @@ class SessionViewModel: ObservableObject {
     // MARK: - Frame Source
 
     private func switchFrameSource() {
+        cameraOn = true
         cameraManager.stop()
         rayBanManager.stop()
 
@@ -254,6 +258,12 @@ class SessionViewModel: ObservableObject {
     }
 
     private func startActiveFrameSource() {
+        guard cameraOn else {
+            cameraManager.stop()
+            rayBanManager.stop()
+            frameSourceStatus = .disconnected
+            return
+        }
         do {
             switch activeFrameSource {
             case .iPhone:
@@ -355,6 +365,9 @@ class SessionViewModel: ObservableObject {
     /// Spoken input passes the "Hey Walt" gate first. Typed input skips it (sendText).
     private func handleSpokenUtterance(_ text: String) async {
         guard config.wakeWordEnabled, Date() >= awakeUntil else {
+            // One request per bare "Walt"; the window closes once it is used
+            awakeUntil = .distantPast
+            if handleLocalCommand(text) { return }
             await handleUserSpeech(text)
             return
         }
@@ -364,19 +377,59 @@ class SessionViewModel: ObservableObject {
             currentTranscription = ""
             startListening()
         case .wakeOnly:
-            awakeUntil = Date().addingTimeInterval(config.wakeWordWindow)
+            awakeUntil = Date().addingTimeInterval(min(config.wakeWordWindow, 8))
             transcript.append(TranscriptMessage(role: .assistant, text: "Yeah?"))
             state = .speaking
             speechManager.speak("Yeah?")
             observeSpeechCompletion()
         case .command(let command):
+            if handleLocalCommand(command) { return }
             await handleUserSpeech(command)
         }
     }
 
-    /// After Walt answers, follow-ups don't need the wake word for a while.
+    /// "Walt, camera on/off" is handled on the phone: instant, and never sent to Claude.
+    private func handleLocalCommand(_ command: String) -> Bool {
+        let words = command.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+        // Every word must be command vocabulary, so "what's on the camera?" still goes to Claude
+        let vocab: Set<String> = ["camera", "turn", "switch", "the", "on", "off", "start", "stop",
+                                  "open", "close", "please", "now", "your", "my"]
+        guard words.contains("camera"), words.allSatisfy(vocab.contains) else { return false }
+        let wantsOn = words.contains("on") || words.contains("start") || words.contains("open")
+        let wantsOff = words.contains("off") || words.contains("stop") || words.contains("close")
+        guard wantsOn != wantsOff else { return false }
+
+        currentTranscription = ""
+        if wantsOn {
+            print("[Session] Voice command: camera on")
+            if activeFrameSource == .rayBan {
+                cameraOn = true
+                startActiveFrameSource()
+            } else {
+                activeFrameSource = .rayBan   // didSet turns the camera on and starts it
+            }
+            confirm("Camera on")
+        } else {
+            print("[Session] Voice command: camera off")
+            cameraOn = false
+            startActiveFrameSource()          // with cameraOn false this stops everything
+            confirm("Camera off")
+        }
+        return true
+    }
+
+    private func confirm(_ phrase: String) {
+        transcript.append(TranscriptMessage(role: .assistant, text: phrase))
+        state = .speaking
+        speechManager.speak(phrase)
+        observeSpeechCompletion()
+    }
+
+    /// Strict mode: after Walt answers, the next request still needs "Walt".
+    /// (Only a bare "Walt" opens a short window, so "Walt." ... "what is this" works.)
     private func listenForFollowUp() {
-        awakeUntil = Date().addingTimeInterval(config.wakeWordWindow)
         startListening()
     }
 
@@ -398,10 +451,10 @@ class SessionViewModel: ObservableObject {
         let source: String
         switch activeFrameSource {
         case .iPhone:
-            image = cameraManager.consumeFrame()
+            image = cameraOn ? cameraManager.consumeFrame() : nil
             source = "iphone"
         case .rayBan:
-            image = rayBanManager.consumeFrame()
+            image = cameraOn ? rayBanManager.consumeFrame() : nil
             source = "rayban"
         }
 

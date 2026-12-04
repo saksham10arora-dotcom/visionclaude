@@ -195,8 +195,10 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
     }
 
     private func attachCamera(to session: DeviceSession) throws {
-        // 720p at 30fps raw frames; Claude only gets a throttled JPEG
-        let config = StreamConfiguration(videoCodec: .raw, resolution: .high, frameRate: 30)
+        // Meta's defaults: 720p raw @30fps failed with videoStreamingError on Gen 2.
+        // Claude only gets a throttled JPEG anyway.
+        let config = StreamConfiguration()
+        print("[RayBan] Stream config: \(config.videoCodec) \(config.resolution) \(config.frameRate)fps")
         guard let camera = try session.addCamera(config: config) else {
             connectionStatus = .error("Glasses camera unavailable.")
             return
@@ -207,6 +209,7 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
         stateToken = stream.statePublisher.listen { [weak self] (state: StreamState) in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                print("[RayBan] Stream state: \(state)")
                 switch state {
                 case .streaming:
                     self.isRunning = true
@@ -238,7 +241,7 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let msg = self.formatError(error)
-                print("[RayBan] Stream error: \(msg)")
+                print("[RayBan] Stream error: \(error) -> \(msg)")
                 self.connectionStatus = .error(msg)
             }
         }

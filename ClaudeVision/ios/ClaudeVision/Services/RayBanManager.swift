@@ -36,6 +36,10 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
     private var openedGlassesAppUpdate = false
     /// Try full resolution first (sharper text for Claude); drop to Meta's default if the glasses refuse it.
     private var useHighRes = true
+    /// Set once a high-res stream has actually run, so a later drop (e.g. app backgrounded)
+    /// restarts at high res instead of being mistaken for the glasses refusing it.
+    private var highResWorked = false
+    private var streamRestarts = 0
     private var registrationTask: Task<Void, Never>?
 
     private var frameInterval: TimeInterval = 1.0
@@ -216,6 +220,8 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
                 print("[RayBan] Stream state: \(state)")
                 switch state {
                 case .streaming:
+                    if self.useHighRes { self.highResWorked = true }
+                    self.streamRestarts = 0
                     self.isRunning = true
                     self.connectionStatus = .connected
                 case .stopped:
@@ -246,9 +252,14 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
                 guard let self else { return }
                 let msg = self.formatError(error)
                 print("[RayBan] Stream error: \(error) -> \(msg)")
-                if self.useHighRes, error == .videoStreamingError {
-                    print("[RayBan] High-res refused; restarting at Meta's default resolution")
-                    self.useHighRes = false
+                if error == .videoStreamingError, self.streamRestarts < 3 {
+                    self.streamRestarts += 1
+                    if self.useHighRes, !self.highResWorked {
+                        print("[RayBan] High-res refused; restarting at Meta's default resolution")
+                        self.useHighRes = false
+                    } else {
+                        print("[RayBan] Stream dropped; restarting (attempt \(self.streamRestarts))")
+                    }
                     self.stop()
                     try? self.start()
                     return

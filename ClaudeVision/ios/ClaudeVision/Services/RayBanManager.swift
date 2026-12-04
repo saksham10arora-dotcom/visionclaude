@@ -34,6 +34,8 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
     private var deviceMonitorTask: Task<Void, Never>?
     private var sessionTask: Task<Void, Never>?
     private var openedGlassesAppUpdate = false
+    /// Try full resolution first (sharper text for Claude); drop to Meta's default if the glasses refuse it.
+    private var useHighRes = true
     private var registrationTask: Task<Void, Never>?
 
     private var frameInterval: TimeInterval = 1.0
@@ -195,9 +197,11 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
     }
 
     private func attachCamera(to session: DeviceSession) throws {
-        // Meta's defaults: 720p raw @30fps failed with videoStreamingError on Gen 2.
-        // Claude only gets a throttled JPEG anyway.
-        let config = StreamConfiguration()
+        // 720p raw @30fps failed with videoStreamingError on Gen 2; Meta's default (medium) works.
+        // Claude samples ~1 frame/s, so ask for full resolution at a lower frame rate first.
+        let config = useHighRes
+            ? StreamConfiguration(videoCodec: .raw, resolution: .high, frameRate: 15)
+            : StreamConfiguration()
         print("[RayBan] Stream config: \(config.videoCodec) \(config.resolution) \(config.frameRate)fps")
         guard let camera = try session.addCamera(config: config) else {
             connectionStatus = .error("Glasses camera unavailable.")
@@ -242,6 +246,13 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
                 guard let self else { return }
                 let msg = self.formatError(error)
                 print("[RayBan] Stream error: \(error) -> \(msg)")
+                if self.useHighRes, error == .videoStreamingError {
+                    print("[RayBan] High-res refused; restarting at Meta's default resolution")
+                    self.useHighRes = false
+                    self.stop()
+                    try? self.start()
+                    return
+                }
                 self.connectionStatus = .error(msg)
             }
         }

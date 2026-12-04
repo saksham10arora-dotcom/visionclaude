@@ -373,11 +373,17 @@ class SpeechManager: NSObject, ObservableObject {
         utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
 
-        if let premiumVoice = AVSpeechSynthesisVoice.speechVoices().first(where: {
-            $0.language == "en-US" && $0.quality == .enhanced
-        }) {
-            utterance.voice = premiumVoice
+        // Best installed English voice: Premium (neural) > Enhanced > the robotic compact default.
+        // Premium voices must be downloaded once: Settings > Accessibility > Spoken Content > Voices.
+        let english = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en") }
+        let best = english.first { $0.quality == .premium && $0.language == "en-US" }
+            ?? english.first { $0.quality == .premium }
+            ?? english.first { $0.quality == .enhanced && $0.language == "en-US" }
+            ?? english.first { $0.quality == .enhanced }
+        if let best {
+            utterance.voice = best
         }
+        print("[Speech] TTS voice: \(utterance.voice?.name ?? "default") (\(utterance.voice?.quality == .premium ? "premium" : utterance.voice?.quality == .enhanced ? "enhanced" : "compact"))")
 
         appleSynthesizer.speak(utterance)
     }

@@ -410,7 +410,12 @@ class SpeechManager: NSObject, ObservableObject {
         // Best installed English voice: Premium (neural) > Enhanced > the robotic compact default.
         // Premium voices must be downloaded once: Settings > Accessibility > Spoken Content > Voices.
         let english = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en") }
-        let best = english.first { $0.quality == .premium && $0.language == "en-US" }
+        // He prefers Samantha: use her best installed quality (Premium > Enhanced > compact) first.
+        let samantha = english.filter { $0.name.hasPrefix("Samantha") }
+        let best = samantha.first { $0.quality == .premium }
+            ?? samantha.first { $0.quality == .enhanced }
+            ?? samantha.first
+            ?? english.first { $0.quality == .premium && $0.language == "en-US" }
             ?? english.first { $0.quality == .premium }
             ?? english.first { $0.quality == .enhanced && $0.language == "en-US" }
             ?? english.first { $0.quality == .enhanced }

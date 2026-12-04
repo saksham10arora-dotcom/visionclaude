@@ -33,6 +33,7 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
     private var errorToken: AnyListenerToken?
     private var deviceMonitorTask: Task<Void, Never>?
     private var sessionTask: Task<Void, Never>?
+    private var openedGlassesAppUpdate = false
     private var registrationTask: Task<Void, Never>?
 
     private var frameInterval: TimeInterval = 1.0
@@ -154,6 +155,17 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
                     for await err in session.errorStream() {
                         print("[RayBan] Session error: \(err)")
                         self.connectionStatus = .error(self.describe(err))
+                        // Separate from firmware: the DAT app on the glasses itself needs updating.
+                        // Meta AI has a dedicated screen for it; open it once per launch.
+                        if err == .datAppOnTheGlassesUpdateRequired, !self.openedGlassesAppUpdate {
+                            self.openedGlassesAppUpdate = true
+                            do {
+                                try await wearables.openDATGlassesAppUpdate()
+                                print("[RayBan] Opened Meta AI glasses-app update screen")
+                            } catch {
+                                print("[RayBan] Could not open glasses-app update: \(error)")
+                            }
+                        }
                     }
                 }
                 print("[RayBan] Session created, state: \(session.state); starting")

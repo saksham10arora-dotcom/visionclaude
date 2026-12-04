@@ -388,22 +388,19 @@ class SessionViewModel: ObservableObject {
         }
     }
 
-    /// "Walt, camera on/off" is handled on the phone: instant, and never sent to Claude.
+    /// "Walter, camera on/off" is handled on the phone: instant, and never sent to Claude.
     private func handleLocalCommand(_ command: String) -> Bool {
-        let words = command.lowercased()
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
-        // Every word must be command vocabulary, so "what's on the camera?" still goes to Claude
-        let vocab: Set<String> = ["camera", "turn", "switch", "the", "on", "off", "start", "stop",
-                                  "open", "close", "please", "now", "your", "my"]
-        guard words.contains("camera"), words.allSatisfy(vocab.contains) else { return false }
-        let wantsOn = words.contains("on") || words.contains("start") || words.contains("open")
-        let wantsOff = words.contains("off") || words.contains("stop") || words.contains("close")
-        guard wantsOn != wantsOff else { return false }
+        guard let cmd = CameraCommand.parse(command) else { return false }
+        let turnOn: Bool
+        switch cmd {
+        case .on: turnOn = true
+        case .off: turnOn = false
+        case .toggle: turnOn = !cameraOn
+        }
 
         currentTranscription = ""
-        if wantsOn {
-            print("[Session] Voice command: camera on")
+        if turnOn {
+            print("[Session] Voice command: camera on (\"\(command)\")")
             if activeFrameSource == .rayBan {
                 cameraOn = true
                 startActiveFrameSource()
@@ -412,7 +409,7 @@ class SessionViewModel: ObservableObject {
             }
             confirm("Camera on")
         } else {
-            print("[Session] Voice command: camera off")
+            print("[Session] Voice command: camera off (\"\(command)\")")
             cameraOn = false
             startActiveFrameSource()          // with cameraOn false this stops everything
             confirm("Camera off")

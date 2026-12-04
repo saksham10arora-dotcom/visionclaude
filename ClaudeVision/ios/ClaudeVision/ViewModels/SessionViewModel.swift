@@ -128,6 +128,13 @@ class SessionViewModel: ObservableObject {
                     self.errorMessage = nil
                     try? AudioSessionManager.shared.configureForVoiceChat()
                     self.startActiveFrameSource()
+                    // Hands-free: with the wake word on, listen from the moment we connect
+                    if self.config.wakeWordEnabled {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                            guard let self, self.state == .idle, !self.speechManager.isListening else { return }
+                            self.startListening()
+                        }
+                    }
                 }
             }
         }

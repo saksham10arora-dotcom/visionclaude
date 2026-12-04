@@ -41,6 +41,8 @@ class SessionViewModel: ObservableObject {
     /// Camera is off until he says "Walt, camera on" (or picks a source in Settings).
     /// Off = no frames captured or sent, and the glasses battery is spared.
     @Published var cameraOn = false
+    /// Mic died while backgrounded; restart it as soon as the app is opened.
+    private var micNeedsForeground = false
     @Published var rayBanFrame: UIImage?
 
     // Mode system
@@ -74,6 +76,18 @@ class SessionViewModel: ObservableObject {
         rayBanManager.$latestImage
             .receive(on: RunLoop.main)
             .assign(to: &$rayBanFrame)
+
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.config.wakeWordEnabled, self.isConnected,
+                      self.micNeedsForeground || !self.speechManager.isMicRunning else { return }
+                print("[Session] App opened with the mic down; restarting it")
+                self.micNeedsForeground = false
+                self.speechManager.stopMic()
+                self.startListening()
+            }
+        }
 
         // Glasses ended the session on their own: say so, so the camera never looks on when it isn't
         rayBanManager.onSessionEnded = { [weak self] reason in
@@ -137,7 +151,11 @@ class SessionViewModel: ObservableObject {
                 if status == "connected" {
                     self.state = .idle
                     self.errorMessage = nil
-                    try? AudioSessionManager.shared.configureForVoiceChat()
+                    // Only on a fresh start: redoing this on a reconnect (network blip while the
+                    // phone is locked) cut the running mic, and iOS won't restart it in background.
+                    if !self.speechManager.isMicRunning {
+                        try? AudioSessionManager.shared.configureForVoiceChat()
+                    }
                     self.startActiveFrameSource()
                     // Hands-free: with the wake word on, listen from the moment we connect
                     if self.config.wakeWordEnabled {
@@ -328,6 +346,11 @@ class SessionViewModel: ObservableObject {
                     guard let self, !self.speechManager.isListening else { return }
                     self.startListening(attempt: attempt + 1)
                 }
+            } else if config.wakeWordEnabled, UIApplication.shared.applicationState != .active {
+                // Out of retries in background: the mic can only come back once the app is opened.
+                // Speaking still works, so say it instead of going silently deaf.
+                micNeedsForeground = true
+                speechManager.speak("My mic stopped. Unlock your phone and open Walt.")
             }
         }
     }

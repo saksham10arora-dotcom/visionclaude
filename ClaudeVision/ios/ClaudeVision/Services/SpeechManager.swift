@@ -234,6 +234,10 @@ class SpeechManager: NSObject, ObservableObject {
         transcribedText = ""
     }
 
+    /// True while the always-on mic engine is live. Reconfiguring the audio session then
+    /// kills its input, and a backgrounded app cannot start it again.
+    var isMicRunning: Bool { audioEngine.isRunning }
+
     /// Start the mic engine if it is not already running (or its format went stale after a route change).
     private func ensureEngineRunning() throws {
         let hwRate = AVAudioSession.sharedInstance().sampleRate

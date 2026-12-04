@@ -41,6 +41,8 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
     private var highResWorked = false
     private var streamRestarts = 0
     private var registrationTask: Task<Void, Never>?
+    /// Called when the glasses end a session we didn't stop (taken off, Bluetooth drop).
+    var onSessionEnded: ((String) -> Void)?
 
     private var frameInterval: TimeInterval = 1.0
     private var jpegQuality: CGFloat = 0.5
@@ -160,7 +162,14 @@ class RayBanManager: NSObject, ObservableObject, FrameSource {
                 Task { @MainActor in
                     for await err in session.errorStream() {
                         print("[RayBan] Session error: \(err)")
+                        // An old session reporting after we replaced it: ignore
+                        guard session === self.deviceSession else { continue }
+                        // The session is dead: tear it down so "camera on" can start a fresh one,
+                        // and drop the last frame so Claude isn't sent a stale picture.
+                        let wasRunning = self.isRunning
+                        self.stop()
                         self.connectionStatus = .error(self.describe(err))
+                        if wasRunning { self.onSessionEnded?(self.describe(err)) }
                         // Separate from firmware: the DAT app on the glasses itself needs updating.
                         // Meta AI has a dedicated screen for it; open it once per launch.
                         if err == .datAppOnTheGlassesUpdateRequired, !self.openedGlassesAppUpdate {

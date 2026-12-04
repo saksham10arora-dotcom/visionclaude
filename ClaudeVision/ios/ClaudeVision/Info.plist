@@ -57,6 +57,9 @@
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
+		<!-- Tailscale 100.x addresses are not "local" to iOS; that traffic is already WireGuard-encrypted -->
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>VisionClaude uses Bluetooth to connect to Meta Ray-Ban Smart Glasses.</string>

@@ -75,6 +75,14 @@ class SessionViewModel: ObservableObject {
             .receive(on: RunLoop.main)
             .assign(to: &$rayBanFrame)
 
+        // Glasses ended the session on their own: say so, so the camera never looks on when it isn't
+        rayBanManager.onSessionEnded = { [weak self] reason in
+            guard let self, self.cameraOn else { return }
+            print("[Session] Camera dropped: \(reason)")
+            self.cameraOn = false
+            self.confirm("Camera dropped. Say Walter, camera on to restart it.")
+        }
+
         // Forward Ray-Ban connection status
         rayBanManager.$connectionStatus
             .receive(on: RunLoop.main)
@@ -403,6 +411,8 @@ class SessionViewModel: ObservableObject {
             print("[Session] Voice command: camera on (\"\(command)\")")
             if activeFrameSource == .rayBan {
                 cameraOn = true
+                // Not streaming = whatever session exists is dead or stuck: start clean
+                if !rayBanManager.isRunning { rayBanManager.stop() }
                 startActiveFrameSource()
             } else {
                 activeFrameSource = .rayBan   // didSet turns the camera on and starts it
